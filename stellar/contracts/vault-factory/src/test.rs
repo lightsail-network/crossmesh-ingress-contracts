@@ -256,6 +256,41 @@ fn constructor_rejects_identical_oracle_assets() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_the_factory_as_admin() {
+    let fx = fixture();
+    let id = Address::generate(&fx.env);
+    fx.env.register_at(&id, VaultFactory, (id.clone(), fx.config));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_the_factory_as_usdc() {
+    let mut fx = fixture();
+    let id = Address::generate(&fx.env);
+    fx.config.usdc = id.clone();
+    fx.env.register_at(&id, VaultFactory, (fx.admin, fx.config));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_the_factory_as_xlm() {
+    let mut fx = fixture();
+    let id = Address::generate(&fx.env);
+    fx.config.xlm = id.clone();
+    fx.env.register_at(&id, VaultFactory, (fx.admin, fx.config));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_the_factory_as_oracle() {
+    let mut fx = fixture();
+    let id = Address::generate(&fx.env);
+    fx.config.oracle = id.clone();
+    fx.env.register_at(&id, VaultFactory, (fx.admin, fx.config));
+}
+
+#[test]
 fn constructor_accepts_values_exactly_at_the_bounds() {
     let fx = fixture();
     let mut config = fx.config.clone();
