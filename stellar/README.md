@@ -43,9 +43,9 @@ STRIDE threat model — audit target `Vault` + `VaultFactory`, fillers modeled a
 
 ## Build and test
 
-The toolchain is pinned in `rust-toolchain.toml`. `stellar-cli` is required (`brew install stellar-cli`; the
-version CI uses is in `.github/workflows/stellar.yml`) because `soroban-sdk` builds wasm only through
-`stellar contract build`.
+The Rust toolchain is pinned in `rust-toolchain.toml`. [Soroban SDK 30](https://github.com/stellar/rs-soroban-sdk/releases/tag/v30.1.0)
+requires `stellar contract build` from Stellar CLI 30.0.0 or newer (`brew install stellar-cli`).
+CI pins the CLI version in `.github/workflows/stellar.yml`.
 
 ```sh
 make test       # cargo test
@@ -54,4 +54,8 @@ make lint       # cargo clippy --all-targets -- -D warnings
 make build      # stellar contract build → target/wasm32v1-none/release/*.wasm
 ```
 
-Deployment from a release: `uv run stellar/script/deploy.py --help` and `docs/DESIGN.md` §7.
+Before tagging a release, update all three StellarExpert workflow references in
+`.github/workflows/stellar-release.yml` to a reviewed upstream commit that installs Stellar CLI 30.0.0
+or newer. The current release workflow pins CLI 28.1.0 independently of CI and cannot build SDK 30.
+
+For deployment instructions, run `uv run stellar/script/deploy.py --help` and see `docs/DESIGN.md` §7.

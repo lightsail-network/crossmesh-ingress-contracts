@@ -16,7 +16,7 @@ repository = "https://github.com/lightsail-network/crossmesh-ingress-contracts"
 rust-version = "1.91"
 
 [workspace.dependencies]
-soroban-sdk = "29.0.1"
+soroban-sdk = "30.1.0"
 crossmesh-interfaces = { path = "packages/interfaces" }
 vault = { path = "contracts/vault" }
 aquarius-filler = { path = "contracts/aquarius-filler" }

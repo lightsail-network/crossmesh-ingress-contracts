@@ -3,7 +3,7 @@
 
 all: fmt-check lint test build
 
-# Wasm for every cdylib crate → target/wasm32v1-none/release/*.wasm (stellar-cli 28.1.0, as pinned in CI).
+# Wasm for every cdylib crate → target/wasm32v1-none/release/*.wasm (stellar-cli 30.1.0, as pinned in CI).
 build:
 	stellar contract build
 

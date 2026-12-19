@@ -411,15 +411,14 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   powers it has over every USDC holder today and apply to a vault like to any account. Circle cannot touch
   XLM or send USDC anywhere. The vault adds no admin recovery path, which is what keeps principal out of
   every key's reach.
-- **DoS.8.R.1** — `vault_address` and `deploy` reject anything that is not a G, M or C strkey, and the
-  backend cross-checks `vault_address` before committing a recipient (flow 1), so a malformed owner cannot
-  be issued. _Risk accepted (operational):_ the protocol refuses no _well-formed_ owner — where the XLM
-  goes is the owner's decision — so address issuers must refuse the owners that cannot use it (Appendix A):
-  a C owner that can neither call `withdraw` nor implement `__check_auth` cannot recover its USDC; a C
-  owner that cannot use XLM (a token or pool contract) loses it; and a custodial G address that tells its
-  customers apart by memo cannot attribute the payout, a contract transfer to which the owner cannot
-  attach a memo. Such a user is issued the custodian's M address, whose id the token contract reports with
-  the transfer, where the custodian credits contract payments to M addresses.
+- **DoS.8.R.1** — `vault_address` and `deploy` use the host's strkey parser, which also recognizes W
+  addresses from Protocol 30. _Operational._ Address issuers must validate the G, M or C owner as the
+  verify SDK does before cross-checking `vault_address` (flow 1). Even a valid owner may be unable to
+  use the funds. Issuers must screen for these cases (Appendix A).
+  A C owner that can neither call `withdraw` nor implement `__check_auth` cannot recover its USDC.
+  A contract that cannot use XLM loses the payout. A custodian that relies on a memo cannot attribute
+  the payment to its G address because the owner cannot attach a memo to the transfer. Use the
+  custodian's M address only if it credits contract payments using the muxed ID in the transfer event.
 - **DoS.9.R.1** — In addition to the checks in Tamper.2.R.1, the constructor rejects the factory's
   own address as admin, token or oracle. Distinct identifiers can still be reversed, and the contract
   cannot distinguish a canonical asset contract or feed from a plausible impostor.

@@ -107,8 +107,9 @@ impl VaultFactory {
         s.set(&DataKey::Config, &config);
     }
 
-    /// The vault address for `owner` (G, M or C strkey as ASCII bytes), deployed or not.
-    /// Rejects malformed strkeys (host error); any well-formed owner is accepted.
+    /// Return the vault address for `owner` (ASCII strkey bytes), even before deployment.
+    /// On Protocol 30 the host accepts G, M, C and W (muxed contract) strkeys and rejects malformed
+    /// input. Address issuance and the verify SDK support only G, M and C.
     pub fn vault_address(e: Env, owner: Bytes) -> Address {
         let _ = parse_owner(&owner);
         derive_address(&e, &owner)
@@ -278,8 +279,8 @@ fn derive_address(e: &Env, owner: &Bytes) -> Address {
     e.deployer().with_current_contract(salt(e, owner)).deployed_address()
 }
 
-/// Parse the owner: G, M and C strkeys are all accepted (`MuxedAddress` is the SDK type that covers all
-/// three); a malformed strkey is a host error. Nothing else is checked (design §4.1).
+/// Delegate owner validation to the host's `MuxedAddress` parser (G, M, C and W on Protocol 30).
+/// Malformed strkeys cause a host error. The factory applies no further owner checks (design §4.1).
 fn parse_owner(owner: &Bytes) -> MuxedAddress {
     MuxedAddress::from_string_bytes(owner)
 }

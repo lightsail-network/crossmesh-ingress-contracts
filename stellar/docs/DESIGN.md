@@ -64,8 +64,10 @@ retry, and whatever USDC a vault holds belongs to its owner, so nothing has to b
 
 Implemented identically by the factory, the backend and the verify SDK.
 
-**4.1 Owner.** The user's own G, M or C strkey, validated like today's recipient and used verbatim. The
-protocol refuses no owner: where the XLM goes is the owner's decision.
+**4.1 Owner.** Address issuance and the verify SDK support G, M and C strkeys and use them verbatim.
+The factory delegates parsing to the host. Protocol 30 also recognizes muxed contracts (W addresses,
+[CAP-0084](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)). Check the supported
+address types before cross-checking the derivation with the factory.
 
 **4.2 Salt.** `salt = sha256(ascii_bytes(owner_strkey))` — the strkey's ASCII bytes, the same encoding the EVM
 side uses for recipients.
@@ -86,7 +88,7 @@ The passphrase is in the preimage, so the same owner has different vaults on mai
 
 ## 5. Contracts
 
-Rust, `soroban-sdk` 29, workspace `stellar/`. No upgrade path anywhere; vaults run a fixed
+Rust, `soroban-sdk` 30, workspace `stellar/`. No upgrade path anywhere; vaults run a fixed
 `ContractExecutable::Wasm`.
 
 ### 5.1 `VaultFactory`
