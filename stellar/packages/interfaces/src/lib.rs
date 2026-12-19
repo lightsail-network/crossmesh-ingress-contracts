@@ -44,6 +44,21 @@ pub struct VaultConfig {
     pub min_delivery: i128,
 }
 
+impl VaultConfig {
+    /// Structural checks shared by the factory and vault. Deployment must still verify the actual
+    /// asset contracts, feed and mapping of each asset to its price.
+    pub fn is_valid(&self) -> bool {
+        self.discount_ppm <= DISCOUNT_CAP_PPM
+            && self.max_price_age > 0
+            && self.max_price_age <= MAX_PRICE_AGE_CAP
+            && self.min_delivery > 0
+            && self.usdc != self.xlm
+            && self.oracle != self.usdc
+            && self.oracle != self.xlm
+            && self.xlm_asset != self.usdc_asset
+    }
+}
+
 /// SEP-40 asset identifier as used by Reflector (`Stellar(Address)` for on-chain assets,
 /// `Other(Symbol)` for external tickers such as `XLM`/`USDC` on the CEX feed).
 #[contracttype]

@@ -27,9 +27,7 @@
 #[cfg(test)]
 mod test;
 
-use crossmesh_interfaces::{
-    FillerClient, OracleAsset, PriceData, ReflectorClient, VaultConfig, DISCOUNT_CAP_PPM, MAX_PRICE_AGE_CAP,
-};
+use crossmesh_interfaces::{FillerClient, OracleAsset, PriceData, ReflectorClient, VaultConfig};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, panic_with_error, token, Address, Bytes, BytesN, Env,
     MuxedAddress,
@@ -62,9 +60,7 @@ pub enum VaultError {
     NothingToWithdraw = 8,
     /// Arithmetic overflow in the floor computation.
     Overflow = 9,
-    /// Unusable configuration: discount above `DISCOUNT_CAP_PPM`, `max_price_age` zero or above
-    /// `MAX_PRICE_AGE_CAP`, non-positive `min_delivery`, or USDC and XLM being the same contract (the factory
-    /// enforces the same at construction).
+    /// Configuration outside the bounds, overlapping token or oracle addresses, or identical price identifiers.
     InvalidConfig = 10,
 }
 
@@ -144,6 +140,9 @@ impl Vault {
         factory.require_auth();
         if amount <= 0 {
             panic_with_error!(&e, VaultError::InvalidAmount);
+        }
+        if !config.is_valid() {
+            panic_with_error!(&e, VaultError::InvalidConfig);
         }
         let this = e.current_contract_address();
         let usdc = token::TokenClient::new(&e, &config.usdc);
@@ -242,15 +241,6 @@ fn require_this_vault(e: &Env, owner: &Bytes, factory: &Address) -> MuxedAddress
 /// decimals cancel, and both tokens have 7 decimals, so no scaling is needed. Reading USDC rather than
 /// assuming it is worth exactly one base unit means a de-peg lowers the floor instead of freezing swaps.
 fn oracle_floor(e: &Env, config: &VaultConfig, amount: i128) -> Floor {
-    // The code-fixed bounds hold whatever configuration the factory passes.
-    if config.discount_ppm > DISCOUNT_CAP_PPM
-        || config.max_price_age == 0
-        || config.max_price_age > MAX_PRICE_AGE_CAP
-        || config.min_delivery <= 0
-        || config.usdc == config.xlm
-    {
-        panic_with_error!(e, VaultError::InvalidConfig);
-    }
     let oracle = ReflectorClient::new(e, &config.oracle);
     let now = e.ledger().timestamp();
     let xlm = fresh_price(e, &oracle, &config.xlm_asset, now, config.max_price_age);

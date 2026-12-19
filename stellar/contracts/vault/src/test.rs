@@ -955,6 +955,21 @@ fn swap_rejects_an_unusable_config() {
     let filler = fx.filler(FillMode::PayWant);
     let invalid = contract_err(VaultError::InvalidConfig as u32);
 
+    for token in [&fx.usdc, &fx.xlm] {
+        let mut c = fx.config.clone();
+        c.oracle = token.clone();
+        assert_eq!(
+            fx.try_swap_cfg(&vault_id, &owner, &filler, HUNDRED_USDC, 0, &c),
+            invalid
+        );
+    }
+    let mut c = fx.config.clone();
+    c.xlm_asset = c.usdc_asset.clone();
+    assert_eq!(
+        fx.try_swap_cfg(&vault_id, &owner, &filler, HUNDRED_USDC, 0, &c),
+        invalid
+    );
+
     let mut c = fx.config.clone();
     c.min_delivery = 0;
     assert_eq!(

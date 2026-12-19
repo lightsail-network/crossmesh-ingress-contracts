@@ -25,7 +25,7 @@
 #[cfg(test)]
 mod test;
 
-use crossmesh_interfaces::{VaultClient, VaultConfig, DISCOUNT_CAP_PPM, MAX_PRICE_AGE_CAP};
+use crossmesh_interfaces::{VaultClient, VaultConfig, DISCOUNT_CAP_PPM};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, Address, Bytes,
     BytesN, ContractExecutable, Env, MuxedAddress,
@@ -98,14 +98,7 @@ impl VaultFactory {
     ///   `vault_wasm_hash` must already be uploaded; `discount_ppm` and `max_price_age` must be within the
     ///   code-fixed caps (`InvalidConfig`).
     pub fn __constructor(e: Env, admin: Address, config: VaultConfig) {
-        if config.discount_ppm > DISCOUNT_CAP_PPM
-            || config.max_price_age == 0
-            || config.max_price_age > MAX_PRICE_AGE_CAP
-            || config.min_delivery <= 0
-            || config.usdc == config.xlm
-            || config.oracle == config.usdc
-            || config.oracle == config.xlm
-        {
+        if !config.is_valid() {
             panic_with_error!(&e, FactoryError::InvalidConfig);
         }
         let s = e.storage().instance();
