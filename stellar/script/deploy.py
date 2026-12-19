@@ -448,6 +448,12 @@ def address(ctx, param, value):
     return value
 
 
+def deployer_address(ctx, param, value):
+    if value is not None and not StrKey.is_valid_ed25519_public_key(value):
+        raise click.BadParameter("the deployer's transaction source must be a G address")
+    return value
+
+
 def release_tag(ctx, param, value: str) -> str:
     if not value.startswith("stellar-v"):
         raise click.BadParameter("a release tag looks like stellar-v<version>")
@@ -599,7 +605,7 @@ def deploy(network, tag, rpc_url, signer, hd_path, hash_signing, inclusion_fee, 
 
 @cli.command(short_help="Check a deployment (reads only, no key).")
 @target_options
-@click.option("--deployer", required=True, callback=address, help="Address that ran deploy.")
+@click.option("--deployer", required=True, callback=deployer_address, help="G address that ran deploy.")
 @factory_options
 def verify(network, tag, rpc_url, deployer, admin, relayer, discount_ppm):
     """Compare a deployment with the release and the parameters (reads only, needs no key)."""
