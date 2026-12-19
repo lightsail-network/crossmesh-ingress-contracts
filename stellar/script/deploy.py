@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import subprocess
 import time
@@ -168,9 +167,8 @@ def gh(*args: str) -> str:
 def fetch_release(tag: str) -> dict[str, bytes]:
     """The three wasm files of `tag`, cached in stellar/target/release-wasm/<tag>. Every file must carry a build
     attestation from StellarExpert's workflow, run on a GitHub-hosted runner for exactly this tag."""
-    names = json.loads(
-        gh("api", f"repos/{GH_REPO}/releases", "--paginate", "--jq", "[.[].tag_name]").replace("][", ",")
-    )
+    # gh applies the filter per page. Emit one tag per line across all pages.
+    names = gh("api", f"repos/{GH_REPO}/releases", "--paginate", "--jq", ".[].tag_name").splitlines()
     wasm_dir = REPO / "stellar" / "target" / "release-wasm" / tag
     wasm_dir.mkdir(parents=True, exist_ok=True)
     wasm = {}
