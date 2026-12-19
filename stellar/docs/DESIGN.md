@@ -193,26 +193,26 @@ next transaction that touches it.
 **Invariants.** I1: USDC leaves a vault only via `swap` (to the filler, within the invocation that must
 return XLM) or `withdraw` (to the owner). I2: XLM leaves a vault only to the owner. I3: a vault's code and
 owner are fixed, nothing is upgradable, and the address depends on nothing else. I4: every `swap` delivers
-at least `max(min_out, floor)`, the floor being an oracle price at most `max_price_age` old minus
-`discount_ppm`; the code caps these at 900 s and 10 %.
+at least `max(min_out, floor)`. The floor uses the ratio of the two oracle prices (§5.4). The code caps
+each price's age at 900 s and the discount against that ratio at 10 %.
 
 | Party | Can | Cannot |
 |-------|-----|--------|
 | User (owner) | receive XLM; `withdraw` once the account exists and has a trustline; `deploy` or `mint_and_forward` themselves | change the owner, redirect anything |
-| Cross Mesh relayer (hot key) | choose when to swap, in what batches, through which filler, at what `min_out ≥ floor` | take principal; pay anyone but the owner; exceed the current discount plus the price move since the oracle's last update |
+| Cross Mesh relayer (hot key) | choose timing, batch size, filler and `min_out` | change the payout address or settle below `want = max(min_out, floor)` |
 | Cross Mesh factory admin (cold key) | add/remove relayers (removing every relayer halts swaps); move `discount_ppm` within the cap; hand over admin | change the cap, oracle, assets, wasm; upgrade; block `withdraw`; touch vaults |
 | Any third party | `deploy` a vault; `mint_and_forward`; donate | anything else |
 | Circle | pause/upgrade its forwarder; freeze (and, if its issuer flags allow, claw back) USDC balances as the issuer — the powers it has over every USDC holder today | touch XLM, or send USDC anywhere |
 | Reflector DAO | determine the price floor | move funds |
 
-**Worst cases.** A compromised relayer skims at most the current `discount_ppm` plus the XLM/USD move since
-the oracle's last update (a record may be up to `max_price_age` old, and the relayer picks the moment) per
-settlement while the oracle is honest; a compromised admin on top raises the discount part to the 10 % cap;
-neither reaches the principal. A hostile filler or venue is held to the same floor, since `want` is passed
-down as its minimum output. A wrong **but updating** oracle leaves `min_out` as the only protection: the
-single trust point of the design, accepted consciously. A stopped oracle stops swaps; funds stay safe. A
-fresh user cannot act until the account exists; if Cross Mesh disappears, anyone can activate the account
-with a couple of XLM and the user `withdraw`s — the same position new users are in with the USDC product.
+**Worst cases.** A compromised relayer can choose a filler that pays exactly the oracle floor and keeps
+any surplus. A compromised admin can raise the discount to 10 % of the oracle rate. The gap to a live
+market quote also depends on changes in both USDC/USD and XLM/USD since their respective observations.
+The vault checks each timestamp independently, so the observations can be from different rounds.
+
+If a price is wrong but fresh, an honest relayer can still protect the owner with a live quote in
+`min_out`. A hostile relayer can set it to zero. Once either price goes stale, swaps stop and the owner
+can still `withdraw`. Anyone can fund a new owner's account so the owner can add a trustline and withdraw.
 
 Compared with the EVM side, "no key can divert the principal" holds with one qualification: within the
 discount, the conversion rate is at the relayer's discretion. The 10 % cap comes with the code; users verify
