@@ -247,6 +247,15 @@ fn constructor_rejects_the_xlm_contract_as_the_oracle() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_identical_oracle_assets() {
+    let fx = fixture();
+    let mut config = fx.config.clone();
+    config.xlm_asset = config.usdc_asset.clone();
+    fx.env.register(VaultFactory, (fx.admin.clone(), config));
+}
+
+#[test]
 fn constructor_accepts_values_exactly_at_the_bounds() {
     let fx = fixture();
     let mut config = fx.config.clone();
