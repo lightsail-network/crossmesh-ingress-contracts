@@ -4,11 +4,14 @@ extern crate std;
 use super::*;
 use crossmesh_interfaces::AquariusHop;
 use crossmesh_interfaces::{OracleAsset, PriceData, VaultConfig, DISCOUNT_CAP_PPM, MAX_PRICE_AGE_CAP};
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke, MuxedAddress as _};
+use soroban_sdk::testutils::{
+    Address as _, Deployer as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke, MuxedAddress as _,
+};
 use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
     contract, contractimpl, symbol_short, token, vec, Address, Bytes, BytesN, Env, Event, IntoVal, MuxedAddress, Vec,
 };
+use test_support::auth::{account_signature, auth_entry, create_signing_account, SigningKey};
 use test_support::{account_exists, contract_exists, create_account, native_sac, BASE_RESERVE};
 
 // ---------------------------------------------------------------------------------------------
@@ -31,7 +34,7 @@ impl MockOracle {
     }
 }
 
-/// Pays exactly `min_out`.
+/// Reports `min_out`. The "short" route pays one stroop less.
 #[contract]
 pub struct MockFiller;
 
@@ -44,12 +47,17 @@ impl MockFiller {
         _amount_in: i128,
         token_out: Address,
         min_out: i128,
-        _data: Bytes,
+        data: Bytes,
     ) -> i128 {
+        let paid = if data == Bytes::from_slice(&e, b"short") {
+            min_out - 1
+        } else {
+            min_out
+        };
         token::TokenClient::new(&e, &token_out).transfer(
             &e.current_contract_address(),
             MuxedAddress::from(recipient),
-            &min_out,
+            &paid,
         );
         min_out
     }
@@ -352,6 +360,35 @@ fn setting_the_current_admin_requires_one_authorization_and_emits_no_event() {
 }
 
 #[test]
+fn admin_handover_requires_real_signatures_from_both_accounts() {
+    let fx = fixture();
+    let old_key = SigningKey::from_bytes(&[1; 32]);
+    let new_key = SigningKey::from_bytes(&[2; 32]);
+    let old = create_signing_account(&fx.env, &old_key, 10 * ONE as i64);
+    let new = create_signing_account(&fx.env, &new_key, 10 * ONE as i64);
+    let factory = fx.env.register(VaultFactory, (old.clone(), fx.config.clone()));
+    let client = VaultFactoryClient::new(&fx.env, &factory);
+    let signed = |signer: &Address, key: &SigningKey, target: &Address, nonce| {
+        let args = (target.clone(),).into_val(&fx.env);
+        auth_entry(signer, nonce, &factory, "set_admin", args, |p| {
+            account_signature(key, p)
+        })
+    };
+
+    fx.env.set_auths(&[signed(&old, &old_key, &old, 1)]);
+    client.set_admin(&old);
+    for entry in [signed(&old, &old_key, &new, 2), signed(&new, &new_key, &new, 3)] {
+        fx.env.set_auths(&[entry]);
+        assert!(client.try_set_admin(&new).is_err());
+        assert_eq!(client.admin(), old);
+    }
+    fx.env
+        .set_auths(&[signed(&old, &old_key, &new, 4), signed(&new, &new_key, &new, 5)]);
+    client.set_admin(&new);
+    assert_eq!(client.admin(), new);
+}
+
+#[test]
 fn set_relayer_and_set_admin_are_admin_only() {
     let fx = fixture();
     let client = fx.client();
@@ -462,6 +499,42 @@ fn deploy_is_deterministic_idempotent_and_initialises_the_vault() {
 }
 
 #[test]
+fn deploy_swap_and_withdraw_each_restore_an_archived_vault() {
+    let fx = fixture();
+    let client = fx.client();
+    let owner_addr = Address::generate(&fx.env); // C owner can receive USDC without a trustline.
+    let owner = fx.strkey(&owner_addr);
+    let vault = client.deploy(&owner);
+    let filler = fx.filler();
+    token::StellarAssetClient::new(&fx.env, &fx.usdc).mint(&vault, &HUNDRED_USDC);
+
+    // Any read can restore the instance in the host's recording mode. After advancing, the call
+    // under test must be the first access. Keep the timestamp fixed so the quotes stay fresh.
+    let archive = || {
+        let ttl = fx.env.deployer().get_contract_instance_ttl(&vault);
+        let ledger = fx.env.ledger();
+        ledger.set_sequence_number(ledger.sequence() + ttl + 1);
+    };
+    archive();
+    assert_eq!(client.deploy(&owner), vault);
+    let events = fx.env.events().all().filter_by_contract(&fx.factory);
+    assert!(events.events().is_empty());
+
+    archive();
+    let out = client.swap(&fx.relayer, &owner, &Some(50 * ONE), &filler, &0, &fx.bytes(b""));
+    let events = fx.env.events().all().filter_by_contract(&fx.factory);
+    assert!(events.events().is_empty());
+    assert_eq!(out, 99 * ONE);
+    assert_eq!(fx.xlm_balance(&owner_addr), out);
+
+    archive();
+    let returned = fx.vault_client(&vault).withdraw(&owner, &fx.factory, &fx.usdc);
+    assert_eq!(returned, 50 * ONE);
+    assert_eq!(fx.usdc_balance(&owner_addr), returned);
+    assert_eq!(fx.usdc_balance(&vault), 0);
+}
+
+#[test]
 fn vault_address_and_deploy_accept_g_m_and_c_owners() {
     let fx = fixture();
     let client = fx.client();
@@ -484,6 +557,46 @@ fn deploy_rejects_a_malformed_owner() {
     assert!(client
         .try_deploy(&fx.bytes(b"GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KX"))
         .is_err());
+}
+
+#[test]
+fn first_swap_rolls_back_a_short_fill_then_pays_out_preexisting_xlm_on_retry() {
+    let fx = fixture();
+    let client = fx.client();
+    let owner_addr = fx.new_account();
+    let owner = fx.strkey(&owner_addr);
+    let vault = client.vault_address(&owner);
+    let filler = fx.filler();
+
+    // Both SAC balances can exist before the vault does.
+    token::TokenClient::new(&fx.env, &fx.xlm).transfer(&fx.rich, &vault, &ONE);
+    token::StellarAssetClient::new(&fx.env, &fx.usdc).mint(&vault, &HUNDRED_USDC);
+    assert!(!vault.exists());
+
+    // The donated XLM cannot cover even one missing stroop. Deployment rolls back too.
+    assert_eq!(
+        client.try_swap(&fx.relayer, &owner, &None, &filler, &0, &fx.bytes(b"short")),
+        contract_err(vault::VaultError::FillShortfall as u32)
+    );
+    assert!(!vault.exists());
+    assert_eq!(fx.usdc_balance(&vault), HUNDRED_USDC);
+    assert_eq!(fx.xlm_balance(&vault), ONE);
+    assert_eq!(fx.usdc_balance(&filler), 0);
+    assert!(!account_exists(&fx.env, &owner_addr));
+
+    let out = client.swap(&fx.relayer, &owner, &None, &filler, &0, &fx.bytes(b""));
+    let events = fx.env.events().all().filter_by_contract(&fx.factory);
+    let deployed = Deployed {
+        owner: owner_addr.clone(),
+        owner_strkey: owner,
+        vault: vault.clone(),
+    };
+    assert_eq!(events, std::vec![deployed.to_xdr(&fx.env, &fx.factory)]);
+    assert!(vault.exists());
+    assert_eq!(out, 198 * ONE);
+    assert_eq!(fx.xlm_balance(&owner_addr), 199 * ONE);
+    assert_eq!(fx.usdc_balance(&vault), 0);
+    assert_eq!(fx.xlm_balance(&vault), 0);
 }
 
 #[test]
@@ -590,8 +703,9 @@ fn swap_through_the_aquarius_filler_under_real_authorization_rules() {
     let client = fx.client();
     let owner_addr = fx.new_account();
     let owner = fx.strkey(&owner_addr);
-    let vault_id = client.deploy(&owner);
+    let vault_id = client.vault_address(&owner);
     token::StellarAssetClient::new(&fx.env, &fx.usdc).mint(&vault_id, &HUNDRED_USDC);
+    assert!(!vault_id.exists());
 
     let router = fx.env.register(MockRouter, ());
     token::TokenClient::new(&fx.env, &fx.xlm).transfer(

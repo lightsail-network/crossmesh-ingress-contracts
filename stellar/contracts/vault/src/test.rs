@@ -4,22 +4,17 @@ extern crate std;
 
 use super::*;
 use crossmesh_interfaces::{OracleAsset, PriceData, VaultConfig, DISCOUNT_CAP_PPM, MAX_PRICE_AGE_CAP};
-use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::auth::{Context, CustomAccountInterface};
 use soroban_sdk::crypto::Hash;
 use soroban_sdk::testutils::{
     Address as _, ContractEvents, Events as _, Ledger as _, MuxedAddress as _, StellarAssetContract,
 };
-use soroban_sdk::xdr::{
-    AccountId, ContractEventBody, HashIdPreimage, HashIdPreimageSorobanAuthorization, InvokeContractArgs, Limits,
-    PublicKey, ScAddress, ScBytes, ScErrorCode, ScErrorType, ScMap, ScMapEntry, ScSymbol, ScVal, ScVec,
-    SorobanAddressCredentials, SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
-    SorobanCredentials, StringM, Uint256, VecM, WriteXdr,
-};
+use soroban_sdk::xdr::{ContractEventBody, ScErrorCode, ScErrorType, ScVal, SorobanAuthorizationEntry};
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Bytes, BytesN,
-    ContractExecutable, Env, Event, MuxedAddress, Symbol, TryFromVal, Vec,
+    ContractExecutable, Env, Event, IntoVal, MuxedAddress, Symbol, Vec,
 };
+use test_support::auth::{account_signature, auth_entry, create_signing_account, SigningKey};
 use test_support::{account_exists, contract_exists, create_account, create_trustline, native_sac, BASE_RESERVE};
 
 // ---------------------------------------------------------------------------------------------
@@ -225,27 +220,6 @@ fn transfer_muxed_id(token_events: &ContractEvents) -> Option<u64> {
         (ScVal::Symbol(key), ScVal::U64(id)) if key.to_utf8_string_lossy() == "to_muxed_id" => Some(*id),
         _ => None,
     })
-}
-
-/// The signature a classic account presents: `Vec<AccountEd25519Signature { public_key, signature }>`.
-fn account_signature(key: &SigningKey, payload: [u8; 32]) -> ScVal {
-    let sym = |s: &str| ScVal::Symbol(ScSymbol(StringM::try_from(s).unwrap()));
-    let bytes = |b: &[u8]| ScVal::Bytes(ScBytes(b.to_vec().try_into().unwrap()));
-    let entry = ScVal::Map(Some(ScMap(
-        std::vec![
-            ScMapEntry {
-                key: sym("public_key"),
-                val: bytes(&key.verifying_key().to_bytes()),
-            },
-            ScMapEntry {
-                key: sym("signature"),
-                val: bytes(&key.sign(&payload).to_bytes()),
-            },
-        ]
-        .try_into()
-        .unwrap(),
-    )));
-    ScVal::Vec(Some(ScVec(std::vec![entry].try_into().unwrap())))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -457,42 +431,9 @@ impl Fx {
 
     /// The G address of an ed25519 key, with an existing account and a USDC trustline.
     fn account_for(&self, key: &SigningKey) -> Address {
-        let pk = Uint256(key.verifying_key().to_bytes());
-        let sc = ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(pk)));
-        let a = Address::try_from_val(&self.env, &sc).unwrap();
-        create_account(&self.env, &a, 10 * ONE as i64);
+        let a = create_signing_account(&self.env, key, 10 * ONE as i64);
         create_trustline(&self.env, &a, &self.usdc_sac);
         a
-    }
-
-    /// The authorized invocation `vault.withdraw(owner, factory, token)` as the host will see it.
-    fn withdraw_invocation(&self, vault: &Address, owner: &Bytes, token: &Address) -> SorobanAuthorizedInvocation {
-        SorobanAuthorizedInvocation {
-            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                contract_address: ScAddress::from(vault.clone()),
-                function_name: StringM::try_from("withdraw").unwrap().into(),
-                args: std::vec![
-                    ScVal::try_from_val(&self.env, &owner.to_val()).unwrap(),
-                    ScVal::Address(ScAddress::from(self.factory.clone())),
-                    ScVal::Address(ScAddress::from(token.clone())),
-                ]
-                .try_into()
-                .unwrap(),
-            }),
-            sub_invocations: VecM::default(),
-        }
-    }
-
-    /// What `credential` must sign for `invocation`: the hash of the protocol's authorization preimage.
-    fn auth_payload(&self, invocation: &SorobanAuthorizedInvocation, nonce: i64, expiry: u32) -> [u8; 32] {
-        let preimage = HashIdPreimage::SorobanAuthorization(HashIdPreimageSorobanAuthorization {
-            network_id: self.env.ledger().network_id().to_array().into(),
-            nonce,
-            signature_expiration_ledger: expiry,
-            invocation: invocation.clone(),
-        });
-        let xdr = preimage.to_xdr(Limits::none()).unwrap();
-        self.env.crypto().sha256(&Bytes::from_slice(&self.env, &xdr)).to_array()
     }
 
     /// A real authorization entry for `withdraw` by `credential` (the owner's base address for an M owner,
@@ -506,18 +447,8 @@ impl Fx {
         nonce: i64,
         sign: impl FnOnce([u8; 32]) -> ScVal,
     ) -> SorobanAuthorizationEntry {
-        let expiry = self.env.ledger().sequence() + 100;
-        let invocation = self.withdraw_invocation(vault, owner, token);
-        let signature = sign(self.auth_payload(&invocation, nonce, expiry));
-        SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::Address(SorobanAddressCredentials {
-                address: ScAddress::from(credential.clone()),
-                nonce,
-                signature_expiration_ledger: expiry,
-                signature,
-            }),
-            root_invocation: invocation,
-        }
+        let args = (owner.clone(), self.factory.clone(), token.clone()).into_val(&self.env);
+        auth_entry(credential, nonce, vault, "withdraw", args, sign)
     }
 
     /// Nothing moved: the vault still holds its USDC, the filler got none, the owner does not exist.

@@ -5,6 +5,8 @@
 //! exactly as on a real network. These helpers write such entries, and deploy the NATIVE XLM asset
 //! contract so that tests exercise the real CAP-0073 account-creation path.
 
+pub mod auth;
+
 use std::rc::Rc;
 
 use soroban_sdk::testutils::StellarAssetContract;
