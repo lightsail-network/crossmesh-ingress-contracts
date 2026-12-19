@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["click==8.5.0", "stellar-sdk==16.1.0", "strledger==0.11.0"]
+# dependencies = ["click==8.5.1", "stellar-sdk==17.0.2", "strledger==0.11.0"]
 # ///
 """Deploy the Stellar-side contracts (VaultFactory, AquariusFiller) of one network from a GitHub release built by
 .github/workflows/stellar-release.yml. Vaults are not deployed here: the factory deploys each one lazily.
