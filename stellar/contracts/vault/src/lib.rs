@@ -225,9 +225,9 @@ impl Vault {
     }
 }
 
-/// The vault's only identity check, replacing stored state: `(factory, sha256(owner))` must derive to
-/// this very address. Returns the parsed owner, which may be a G, M or C strkey (`MuxedAddress` covers all
-/// three; a malformed strkey is a host error).
+/// The vault's only identity check is that `(factory, sha256(owner))` derives to this address.
+/// Parse the owner with the same `MuxedAddress` parser as the factory. On Protocol 30 the host
+/// accepts G, M, C and W strkeys and rejects malformed input.
 fn require_this_vault(e: &Env, owner: &Bytes, factory: &Address) -> MuxedAddress {
     let salt: BytesN<32> = e.crypto().sha256(owner).into();
     let expected = e.deployer().with_address(factory.clone(), salt).deployed_address();
