@@ -354,12 +354,11 @@ def do_deploy(sender: Sender, wasm: dict[str, bytes], tag: str, admin: str, rela
                 hashes["vault-factory"], chain.source, args, salt(tag, "vault-factory")
             ),
         )
-    for relayer in relayers:
-        if chain.view(factory, "is_relayer", scval.to_address(relayer)) is True:
-            click.echo(f"== relayer {relayer}: already enabled")
-        elif admin != chain.source:
-            click.echo(f"== relayer {relayer}: not enabled; only the admin {admin} can call set_relayer")
-        else:
+    if admin == chain.source:
+        for relayer in relayers:
+            if chain.view(factory, "is_relayer", scval.to_address(relayer)) is True:
+                click.echo(f"== relayer {relayer}: already enabled")
+                continue
             sender.submit(
                 f"enable relayer {relayer}",
                 lambda b, r=relayer: b.append_invoke_contract_function_op(
@@ -391,7 +390,16 @@ def plain(value):
     return value
 
 
-def do_verify(chain: Chain, wasm: dict[str, bytes], tag: str, admin: str, relayers: list[str], discount_ppm: int):
+def do_verify(
+    chain: Chain,
+    wasm: dict[str, bytes],
+    tag: str,
+    admin: str,
+    relayers: list[str],
+    discount_ppm: int,
+    *,
+    allow_pending_relayers: bool = False,
+):
     net = chain.net
     hashes = {crate: hashlib.sha256(code).hexdigest() for crate, code in wasm.items()}
     factory, filler = chain.contract_id("vault-factory", tag), chain.contract_id("aquarius-filler", tag)
@@ -427,12 +435,23 @@ def do_verify(chain: Chain, wasm: dict[str, bytes], tag: str, admin: str, relaye
     for field, value in expected.items():
         check(f"config.{field}", config.get(field), value)
     check("admin", plain(chain.view(factory, "admin")), admin)
+    pending = []
     for relayer in relayers:
-        check(f"relayer {relayer[:8]}…", chain.view(factory, "is_relayer", scval.to_address(relayer)), True)
+        enabled = chain.view(factory, "is_relayer", scval.to_address(relayer))
+        if allow_pending_relayers and enabled is False:
+            pending.append(relayer)
+        else:
+            check(f"relayer {relayer[:8]}…", enabled, True)
     check("filler.router", plain(chain.view(filler, "router")), net.router)
     check("filler.vault_wasm", plain(chain.view(filler, "vault_wasm")), hashes["vault"])
     if wrong:
         raise Fail(f"{wrong} value(s) differ")
+    if pending:
+        click.echo(f"== deployment pending. Admin {admin} must call on {factory}:")
+        for relayer in pending:
+            click.echo(f"   set_relayer({relayer}, true)")
+        click.echo("   Run verify with the same settings before issuing addresses.")
+        return
     click.echo("== all checks passed")
 
 
@@ -591,6 +610,7 @@ def deploy(network, tag, rpc_url, signer, hd_path, hash_signing, inclusion_fee, 
     """Deploy VaultFactory and AquariusFiller, enable the relayers, then verify.
 
     The signer is the deployer: the two addresses derive from it and the tag, so a re-run finds them again.
+    A separate admin must enable relayers themselves. Run verify after they do so.
     """
     sender = signer_and_sender(network, rpc_url, signer, hd_path, hash_signing, inclusion_fee, yes)
     chain = sender.chain
@@ -599,8 +619,14 @@ def deploy(network, tag, rpc_url, signer, hd_path, hash_signing, inclusion_fee, 
     click.echo(f"release   {tag} (attestations verified)")
     click.echo(f"factory   {chain.contract_id('vault-factory', tag)}")
     click.echo(f"filler    {chain.contract_id('aquarius-filler', tag)}")
+    if admin != chain.source:
+        click.echo(f"== only the separate admin {admin} can enable relayers")
+        if StrKey.is_valid_contract(admin):
+            click.echo(
+                "Warning: confirm the admin contract can call the factory or authorize via __check_auth.", err=True
+            )
     do_deploy(sender, wasm, tag, admin, relayers, discount_ppm)
-    do_verify(chain, wasm, tag, admin, relayers, discount_ppm)
+    do_verify(chain, wasm, tag, admin, relayers, discount_ppm, allow_pending_relayers=admin != chain.source)
 
 
 @cli.command(short_help="Check a deployment (reads only, no key).")

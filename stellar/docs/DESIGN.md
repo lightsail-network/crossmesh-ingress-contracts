@@ -238,8 +238,13 @@ uv run stellar/script/deploy.py upload --network <testnet|mainnet> --tag <tag> -
 uv run stellar/script/deploy.py deploy --network <testnet|mainnet> --tag <tag> --signer <key|mnemonic|ledger> --relayer G…
 ```
 
-It verifies the release's build attestations, skips whatever is already on chain, and ends by reading back every
-code hash and configuration value; `verify --deployer G…` repeats that check with no key at all. Deploy only wasm
+By default the deployer is the admin. With a separate `--admin`, deployment reports any relayers still
+pending approval. That admin must call `set_relayer` for each one. A contract admin needs a way to invoke
+the factory directly or authorize through `__check_auth`. Run `verify --deployer G…` with the same admin and
+relayers before issuing addresses. It requires every listed relayer to be enabled.
+
+The script verifies the release's build attestations, skips whatever is already on chain, and ends by reading
+back every code hash and configuration value. The `verify` command needs no key. Deploy only wasm
 from a GitHub release: a `stellar-v<version>` tag runs `.github/workflows/stellar-release.yml`, StellarExpert's
 reproducible build with attestation, which is what StellarExpert validates deployed contracts against. The
 wasm embeds the doc comments of `vault` and `crossmesh-interfaces`, so editing them changes `vault_wasm_hash`
