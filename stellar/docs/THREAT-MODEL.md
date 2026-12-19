@@ -30,12 +30,11 @@
   invariants of the design (`DESIGN.md` §6) hold: **I1** USDC leaves a vault only through `swap` (to the
   filler, in an invocation that must return XLM) or `withdraw` (to the owner); **I2** XLM leaves a vault
   only to the owner; **I3** a vault's code and owner are fixed and nothing is upgradable; **I4** every
-  `swap` delivers at least `max(min_out, floor)`, the floor being an oracle price at most `max_price_age`
-  old minus `discount_ppm`, both capped in code (900 s, 10 %). **What is protected is value, not the USDC
-  itself:** a swap sells the USDC to the relayer-chosen filler, and the owner receives at least
-  `max(min_out, floor)` in XLM at an address no key and no filler can choose. The value at risk per
-  settlement is `discount_ppm` plus the XLM/USD move since the oracle's last update, while the oracle is
-  honest.
+  `swap` delivers at least `max(min_out, floor)`. The floor uses the USDC/USD price divided by the XLM/USD
+  price, discounted by `discount_ppm`. Code caps each price's age at 900 s and the discount at 10 %.
+  **The owner is protected at the oracle rate less that discount.** A swap sells the USDC to the
+  relayer-chosen filler. The XLM payout goes only to the owner. Its value relative to the live market
+  also depends on movements in both prices since their respective observations (Elevation.1).
 
 ---
 
@@ -194,7 +193,7 @@ Numbered flows (threats in §2 reference these):
 | TB3 | Relayer ↔ `VaultFactory.swap` (flow 4) | Semi-trusted: may _time_ settlements, split them into partial amounts, and pick the filler (the USDC's buyer) and `min_out`; bounded by the oracle floor; cannot redirect the XLM payout or avoid the floor |
 | TB4 | Admin ↔ factory setters (flow 8) | Semi-trusted: bounded by code-fixed caps; cannot touch the config beyond `discount_ppm`, nor any vault |
 | TB5 | Vault ↔ filler (flows 5b, 6) | **Adversarial.** Arbitrary code receives the USDC; the vault's guarantees do not depend on it (Elevation.3) |
-| TB6 | Vault ↔ Reflector (flow 5a) | **Trusted dependency — the single trust point.** Bounded by freshness and positivity checks and by the relayer's `min_out`; a wrong-but-fresh price is the accepted residual (Tamper.5) |
+| TB6 | Vault ↔ Reflector (flow 5a) | **Trusted dependency.** The vault checks freshness and positivity. An incorrect but fresh price can pass both checks (Tamper.5) |
 | TB7 | Contracts ↔ Stellar protocol and SACs (flows 3, 5c, 7) | Trusted platform: Circle's issuer powers over USDC apply to every holder; CAP-0073 account creation; host re-entry prohibition; rent |
 | TB8 | EVM contracts ↔ this system (flows 2–3) | Covered by `docs/THREAT-MODEL.md`; this model assumes only that USDC can arrive at a vault address |
 
@@ -341,9 +340,10 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   `max_price_age` configured at 420 s against a 5-minute feed and capped at 900 s in code. The floor uses
   checked arithmetic and fails closed on overflow (`Overflow`). Reading the USDC price too, from the same
   feed, means a de-peg lowers the floor instead of freezing swaps.
-- **Tamper.5.R.2** — _Risk accepted (the design's single trust point):_ a **wrong but updating** price
-  passes every check, and then the relayer's `min_out` — set from a live quote by Cross Mesh's own
-  software — is the only protection. The feed is Reflector's CEX-aggregate feed rather than its
+- **Tamper.5.R.2** — _Risk accepted._ A **wrong but fresh** price can pass every check. An honest
+  relayer can set `min_out` from a live quote, but a hostile relayer can set it to zero. If the feed is
+  wrong and the relayer is hostile, there is no independent market-price guarantee.
+  The feed is Reflector's CEX-aggregate feed rather than its
   Stellar-DEX feed, because the latter prices the exact pair but can be moved for a 5-minute window with
   far less capital. The oracle address and asset identifiers are immutable in the factory config, so users
   verify them once, as they verify fee caps on the EVM side.
@@ -435,12 +435,12 @@ outside the audited code. The tests behind each treatment are listed in Appendix
 
 ### Elevation of privilege
 
-- **Elevation.1.R.1** — The relayer's worst case is _bounded, not prevented_. A relayer chooses when to
-  swap, in what partial amounts, through which filler and with what `min_out`; it cannot pay anyone but
-  the owner, swap below the floor, or touch `withdraw`. What it can extract per settlement — by choosing
-  a filler that pays exactly `want` and picking the moment — is the current `discount_ppm` plus the
-  XLM/USD move since the oracle's last update, the record being at most `max_price_age` old (configured
-  420 s, capped 900 s). Keys are revocable per address via `set_relayer`.
+- **Elevation.1.R.1** — A relayer chooses timing, batch size, filler and `min_out`. It can choose a filler
+  that pays the owner exactly the floor and retains any surplus. The discount is bounded against the
+  oracle rate. The gap to a live market quote also depends on changes in USDC/USD and XLM/USD. Each
+  observation must pass the age check independently (420 s by default, capped at 900 s). Their timestamps
+  may differ. The relayer cannot redirect the payout or block `withdraw`. The admin can revoke each
+  relayer via `set_relayer`.
 - **Elevation.1.R.2** — _Risk accepted (by design):_ a swap may land before an owner's pending `withdraw`.
   An XLM-delivery address is a request for conversion; `withdraw` is the escape hatch for when conversion
   does not happen, not a right to keep the USDC. The owner is paid XLM at no less than `want`, as in
