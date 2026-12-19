@@ -96,9 +96,10 @@ impl VaultFactory {
     ///   role; nothing else.
     /// * `config` – immutable from here on except `discount_ppm` (see [`VaultFactory::set_discount`]).
     ///   `vault_wasm_hash` must already be uploaded; `discount_ppm` and `max_price_age` must be within the
-    ///   code-fixed caps (`InvalidConfig`).
+    ///   code-fixed caps. The factory cannot be its own admin, token or oracle (`InvalidConfig`).
     pub fn __constructor(e: Env, admin: Address, config: VaultConfig) {
-        if !config.is_valid() {
+        let this = e.current_contract_address();
+        if !config.is_valid() || admin == this || config.usdc == this || config.xlm == this || config.oracle == this {
             panic_with_error!(&e, FactoryError::InvalidConfig);
         }
         let s = e.storage().instance();
