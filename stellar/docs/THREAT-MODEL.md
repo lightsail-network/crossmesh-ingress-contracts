@@ -549,6 +549,15 @@ are in `DESIGN.md` §7.
   No deposit address is handed out for a network before its factory has passed that check
   (DoS.9), and vaults are derived only from that factory and that network's passphrase — the same owner
   has different vaults on mainnet and testnet.
+- **External checks for each release.** Record the network, deployed addresses and transaction hashes
+  alongside the evidence in Appendix B.
+  - Read Reflector `lastprice` for `Other("XLM")` and `Other("USDC")`. Check the returned prices,
+    timestamps and common scale against the intended feed.
+  - Confirm the forwarder can credit USDC to an undeployed vault without a trustline.
+  - Confirm a native XLM payout creates the missing owner account and respects the network minimum
+    (CAP-0073).
+  - For the launch adapter, confirm Aquarius `swap_chained` authorizes the user and pulls the input
+    directly in the amount pre-authorized by the filler. This check covers venue compatibility.
 - **Owners to refuse:** C owners that cannot authorize or cannot use XLM, and custodial G addresses that
   need a memo — the custodian's M address is the form to use (DoS.8).
 - **Rent:** the operator keeps the factory instance, the launch filler and the three code entries alive
