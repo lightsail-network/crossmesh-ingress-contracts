@@ -336,6 +336,22 @@ fn set_discount_is_admin_only_bounded_by_the_cap_and_used_by_the_next_swap() {
 }
 
 #[test]
+fn setting_the_current_admin_requires_one_authorization_and_emits_no_event() {
+    let fx = fixture();
+    let client = fx.client();
+    client.set_admin(&fx.admin);
+    let auths = fx.env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, fx.admin);
+    let events = fx.env.events().all().filter_by_contract(&fx.factory);
+    assert!(events.events().is_empty());
+
+    fx.env.set_auths(&[]);
+    assert!(client.try_set_admin(&fx.admin).is_err());
+    assert_eq!(client.admin(), fx.admin);
+}
+
+#[test]
 fn set_relayer_and_set_admin_are_admin_only() {
     let fx = fixture();
     let client = fx.client();

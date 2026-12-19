@@ -196,9 +196,14 @@ impl VaultFactory {
         DiscountSet { discount_ppm }.publish(&e);
     }
 
-    /// Hand the admin role to `new_admin`. Both the current and the new admin must authorize.
+    /// Hand the admin role to `new_admin`. Both parties authorize a change. Setting the current
+    /// admin again requires its authorization once and emits no event.
     pub fn set_admin(e: Env, new_admin: Address) {
-        read_admin(&e).require_auth();
+        let admin = read_admin(&e);
+        admin.require_auth();
+        if admin == new_admin {
+            return;
+        }
         new_admin.require_auth();
         e.storage().instance().set(&DataKey::Admin, &new_admin);
         AdminSet { admin: new_admin }.publish(&e);
