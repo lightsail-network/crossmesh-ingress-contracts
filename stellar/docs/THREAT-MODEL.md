@@ -311,9 +311,9 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   deposit addresses — never a change under an issued address (I3).
 - **Tamper.2.R.1** — The config reaches a vault only through `Vault.swap`, which only the deploying factory
   can call (Spoof.3), and the factory passes its own stored config with the current discount applied.
-  Defense in depth: the vault re-checks the code-fixed bounds on every call — `discount_ppm ≤ 10 %`,
-  `0 < max_price_age ≤ 900 s`, `min_delivery > 0`, `usdc ≠ xlm` — and refuses otherwise
-  (`InvalidConfig`).
+  Both contracts use `VaultConfig::is_valid`. The vault checks it before calling either token or the
+  oracle. It requires `discount_ppm ≤ 10 %`, `0 < max_price_age ≤ 900 s`, `min_delivery > 0`, distinct
+  addresses for the two tokens and oracle, and distinct oracle asset identifiers (`InvalidConfig`).
 - **Tamper.2.R.2** — A hostile factory can deploy vaults with any config it likes, but only at addresses
   derived from _itself_: the identity check binds every vault to its deploying factory, so no look-alike
   can stand in for a vault derived from the canonical factory. _Operational:_ addresses are issued only for
@@ -420,9 +420,9 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   customers apart by memo cannot attribute the payout, a contract transfer to which the owner cannot
   attach a memo. Such a user is issued the custodian's M address, whose id the token contract reports with
   the transfer, where the custodian credits contract payments to M addresses.
-- **DoS.9.R.1** — The constructor rejects the mis-wirings it can detect — a discount above the cap, a
-  `max_price_age` of zero or above the cap, a non-positive `min_delivery`, `usdc == xlm`, `oracle == usdc`,
-  `oracle == xlm` — but cannot tell a canonical asset contract or feed from a plausible impostor.
+- **DoS.9.R.1** — In addition to the checks in Tamper.2.R.1, the constructor rejects the factory's
+  own address as admin, token or oracle. Distinct identifiers can still be reversed, and the contract
+  cannot distinguish a canonical asset contract or feed from a plausible impostor.
   _Operational:_ the deployment script reads back every code hash and configuration value after deploying
   and offers the same check without a key (`verify`), and an address is issued for a network only after
   that verification (Appendix A). _Risk accepted:_ `VaultConfig` is permanent — a wrong value cannot be
@@ -449,8 +449,9 @@ outside the audited code. The tests behind each treatment are listed in Appendix
 - **Elevation.2.R.1** — Admin worst case is bounded by the code-fixed caps: it can enable relayers (which
   grants relayer tier, Elevation.1), raise the discount to 10 %, and hand over the role. It **cannot**
   change the oracle, the asset contracts, the vault code hash, `max_price_age` or `min_delivery`; cannot
-  upgrade anything; cannot pause, call or drain a vault; and cannot block `withdraw`. `set_admin` requires
-  the new admin's signature as well (`new_admin.require_auth()`), so the role cannot be lost to a typo.
+  upgrade anything; cannot pause, call or drain a vault; and cannot block `withdraw`. A change of admin
+  needs both parties' authorization in one call. Setting the same admin again requires the current
+  admin's authorization once and leaves state and events unchanged.
 - **Elevation.2.R.2** — Together with a relayer the admin reaches the ceiling of the design and no
   further: the discount part rises to the 10 % cap, the oracle-lag part is unchanged, and the owner's
   value stays above the floor — the cap, the oracle and the vault code are constants of the released
@@ -482,9 +483,10 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   vault code only, pre-authorizes exactly one transfer of exactly `amount_in`, and passes `want` down as
   `out_min`) protect tokens at rest on the adapter and Cross Mesh's liveness, never the vault's funds; they
   are not a security dependency of this model.
-- **Elevation.4.R.1** — `deploy` gives the caller nothing (Spoof.5.R.1); `mint_and_forward` puts USDC into
-  the vault, which only the owner can benefit from; tokens donated to a vault belong to the owner, who can
-  `withdraw` any token, and donated XLM rides along with the next swap's payout.
+- **Elevation.4.R.1** — `deploy` gives the caller nothing (Spoof.5.R.1). Crediting USDC or XLM to the
+  derived C address creates a balance in the SAC and leaves the vault instance absent. The first swap
+  can still deploy the vault. Prior XLM goes to the owner with the payout and cannot count toward the
+  required delta. A short fill rolls back deployment and leaves both prior balances intact.
 
 ---
 
@@ -506,18 +508,19 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   alone (Repudiate.1), replaced mocked-authorization evidence for `withdraw` with tests under the host's
   real rules (Spoof.4), and made explicit that what the design protects is the owner's value at the floor,
   not the USDC itself (Scope, Elevation.1).
-- **Are the treatments adequate?** Every mitigation implemented in the contracts is exercised by the test
-  suite: 62 tests across the three crates (38 vault, 18 factory, 6 filler), run by `cargo test --locked`
-  in CI together with `cargo fmt --check` and `cargo clippy --all-targets -D warnings`; Appendix B maps
+- **Are the treatments adequate?** CI runs 71 tests across the three crates (38 vault, 27 factory,
+  6 filler) with `cargo test --locked`, `cargo fmt --all -- --check` and
+  `cargo clippy --all-targets --locked -- -D warnings`. Appendix B maps
   treatments to tests. The vault suite drives `swap` and `withdraw` against a fake filler with six
   behaviours — pay exactly `want`, pay nothing, pay short, overpay, re-enter the vault, pull extra USDC in
   the vault's name — and a fake oracle whose records can be absent, non-positive, stale or from the future.
-  Owner authorization is tested under the host's real rules, with no mocking. The factory suite includes an
-  end-to-end swap through the real `AquariusFiller` with every contract-level authorization real (only the
-  relayer's signature is mocked), and the derivation is locked to the verify SDK by a shared test vector.
-  Operational controls are not covered by this suite. An end-to-end run on testnet — EVM deposit, CCTP,
-  mint into an undeployed vault, relayer swap creating the owner's account — passed on the release
-  candidate; the only contract change since is one added event field.
+  Owner withdrawal and admin handover tests include real signatures. The factory suite exercises lazy
+  deployment through `AquariusFiller` with a mock router and real contract authorizations, and checks
+  restoration after instance expiry in the host's recording mode. A shared test vector checks address
+  derivation against the verify SDK.
+  The earlier testnet run covered an EVM deposit, CCTP mint into an undeployed vault and a swap creating
+  the owner's account. It predates the current configuration and admin checks. Repeat that flow with the
+  final release artifacts and record the transaction hashes and factory configuration.
 - **Will we revisit?** Yes — this is a living document. It is updated whenever the audited contracts
   change (any modification under `stellar/contracts/vault`, `stellar/contracts/vault-factory` or
   `stellar/packages/interfaces`), when a factory is deployed on a new network, when Reflector or Circle
@@ -542,7 +545,8 @@ are in `DESIGN.md` §7.
   the code of every vault forever.
 - **Verify before issuing addresses:** `stellar/script/deploy.py` verifies the build attestations and ends
   by reading back every code hash and configuration value; `verify --deployer G…` repeats that check with
-  no key at all. No deposit address is handed out for a network before its factory has passed that check
+  no key at all. A separate admin must enable any pending relayers before verification can pass.
+  No deposit address is handed out for a network before its factory has passed that check
   (DoS.9), and vaults are derived only from that factory and that network's passphrase — the same owner
   has different vaults on mainnet and testnet.
 - **Owners to refuse:** C owners that cannot authorize or cannot use XLM, and custodial G addresses that
@@ -579,13 +583,16 @@ are risk acceptances, operational controls or structural facts have no row.
 | DoS.3.R.1 | `swap_reverts_when_the_filler_has_no_fill_function`<br>`swap_reverts_when_the_filler_pays_short_or_nothing` |
 | DoS.4.R.1 | `withdraw_fails_cleanly_without_a_trustline_or_account`<br>`withdraw_rejects_an_empty_vault`<br>`swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_delivers_to_an_existing_account`<br>`withdraw_to_a_contract_owner_needs_no_trustline`<br>`swap_delivers_to_a_contract_owner` |
 | DoS.5.R.1 | `swap_rejects_a_delivery_below_the_minimum`<br>`swap_cannot_create_an_account_below_the_network_minimum` |
+| DoS.6.R.1 | `deploy_swap_and_withdraw_each_restore_an_archived_vault` |
 | DoS.8.R.1 | `deploy_rejects_a_malformed_owner`<br>`swap_delivers_to_the_base_account_of_a_muxed_owner` |
-| DoS.9.R.1 | `constructor_rejects_a_discount_above_the_cap`<br>`constructor_rejects_a_price_age_above_the_cap`<br>`constructor_rejects_a_zero_price_age`<br>`constructor_rejects_a_zero_min_delivery`<br>`constructor_rejects_usdc_equal_to_xlm`<br>`constructor_rejects_the_usdc_contract_as_the_oracle`<br>`constructor_rejects_the_xlm_contract_as_the_oracle` |
+| DoS.9.R.1 (bounds) | `constructor_rejects_a_discount_above_the_cap`<br>`constructor_rejects_a_price_age_above_the_cap`<br>`constructor_rejects_a_zero_price_age`<br>`constructor_rejects_a_zero_min_delivery` |
+| DoS.9.R.1 (assets) | `constructor_rejects_usdc_equal_to_xlm`<br>`constructor_rejects_the_usdc_contract_as_the_oracle`<br>`constructor_rejects_the_xlm_contract_as_the_oracle`<br>`constructor_rejects_identical_oracle_assets` |
+| DoS.9.R.1 (factory address) | `constructor_rejects_the_factory_as_admin`<br>`constructor_rejects_the_factory_as_usdc`<br>`constructor_rejects_the_factory_as_xlm`<br>`constructor_rejects_the_factory_as_oracle` |
 | Elevation.1.R.1 | the tests of Spoof.2.R.1, Tamper.4.R.1 and Tamper.5.R.1 |
-| Elevation.2.R.1 | `set_relayer_and_set_admin_are_admin_only` |
+| Elevation.2.R.1 | `set_relayer_and_set_admin_are_admin_only`<br>`admin_handover_requires_real_signatures_from_both_accounts`<br>`setting_the_current_admin_requires_one_authorization_and_emits_no_event` |
 | Elevation.3.R.1 | `swap_reverts_when_the_filler_pays_short_or_nothing`<br>`swap_reverts_when_the_filler_has_no_fill_function` |
 | Elevation.3.R.2 | `swap_reverts_when_the_filler_pulls_more_usdc_in_the_vaults_name` |
 | Elevation.3.R.3 | `swap_reverts_when_the_filler_re_enters_the_vault` |
 | Elevation.3.R.4 | `swap_forwards_an_overpayment_and_any_prior_xlm_to_the_owner` |
 | Elevation.3.R.5 | `swap_through_the_aquarius_filler_under_real_authorization_rules` |
-| Elevation.4.R.1 | `withdraw_works_for_any_token_the_vault_holds` |
+| Elevation.4.R.1 | `withdraw_works_for_any_token_the_vault_holds`<br>`first_swap_rolls_back_a_short_fill_then_pays_out_preexisting_xlm_on_retry` |

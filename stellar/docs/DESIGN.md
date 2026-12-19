@@ -111,13 +111,16 @@ pub struct VaultConfig {
 Two bounds are fixed in code rather than configured: `DISCOUNT_CAP_PPM` = 100_000 (10 %) and
 `MAX_PRICE_AGE_CAP` = 900 s. The factory refuses a configuration beyond them and the vault re-checks every
 configuration it receives, so they hold for every deployment of the released wasm.
+Both contracts require a positive `min_delivery`, a nonzero `max_price_age`, three distinct token and
+oracle addresses, and two distinct oracle asset identifiers. The factory also rejects its own address as
+admin, token or oracle. Verify the mapping of each asset to its quote before issuing addresses (§7).
 
 | Function | Who | What |
 |----------|-----|------|
 | `vault_address(owner)` | anyone | §4; rejects malformed owners |
 | `deploy(owner)` | anyone | deploys the fixed wasm at the derived address if absent; idempotent; no registry — the `Deployed` event is the index |
 | `swap(relayer, owner, amount?, filler, min_out, data)` | an enabled relayer | `deploy` if needed, then `Vault.swap` with the factory's config; `amount = None` = the whole USDC balance |
-| `set_relayer`, `set_discount` (≤ cap), `set_admin` (two-party) | admin | the only mutable state |
+| `set_relayer`, `set_discount` (≤ cap), `set_admin` | admin | a change of admin requires both parties in one call. Repeating the current admin requires one authorization and emits no event |
 
 Why: `deploy` is permissionless because code and owner are fixed, so anyone may deploy a vault — which is
 all an owner needs in order to `withdraw` if Cross Mesh never does. Relayers are admin-managed so key
@@ -247,8 +250,10 @@ The script verifies the release's build attestations, skips whatever is already 
 back every code hash and configuration value. The `verify` command needs no key. Deploy only wasm
 from a GitHub release: a `stellar-v<version>` tag runs `.github/workflows/stellar-release.yml`, StellarExpert's
 reproducible build with attestation, which is what StellarExpert validates deployed contracts against. The
-wasm embeds the doc comments of `vault` and `crossmesh-interfaces`, so editing them changes `vault_wasm_hash`
-and with it every vault address: freeze both before tagging.
+Wasm spec includes documentation from `vault` and `crossmesh-interfaces`. Freeze it before tagging.
+Edits can change `vault_wasm_hash`, which the factory fixes at construction. Using a new hash requires a
+new factory, whose address changes the vault derivation (§4). Existing vault addresses stay bound to the
+original factory.
 
 | Parameter | Value |
 |-----------|-------|
