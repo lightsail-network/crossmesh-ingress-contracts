@@ -114,8 +114,10 @@ Two bounds are fixed in code rather than configured: `DISCOUNT_CAP_PPM` = 100_00
 `MAX_PRICE_AGE_CAP` = 900 s. The factory refuses a configuration beyond them and the vault re-checks every
 configuration it receives, so they hold for every deployment of the released wasm.
 Both contracts require a positive `min_delivery`, a nonzero `max_price_age`, three distinct token and
-oracle addresses, and two distinct oracle asset identifiers. The factory also rejects its own address as
-admin, token or oracle. Verify the mapping of each asset to its quote before issuing addresses (§7).
+oracle addresses, and two distinct oracle asset identifiers. The factory also requires
+`xlm` to be the native asset contract of the current network, whose address it derives itself, and rejects
+its own address as admin, token or oracle. Verify the USDC contract, the oracle and the mapping of each
+asset to its quote before issuing addresses (§7).
 
 | Function | Who | What |
 |----------|-----|------|

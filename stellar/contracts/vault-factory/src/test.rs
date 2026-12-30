@@ -299,6 +299,24 @@ fn constructor_rejects_the_factory_as_oracle() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_the_native_xlm_contract_of_another_network() {
+    let mut fx = fixture();
+    // Mainnet's native asset contract; the test host runs under a different network id.
+    fx.config.xlm = Address::from_str(&fx.env, "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA");
+    fx.env.register(VaultFactory, (fx.admin, fx.config));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // InvalidConfig
+fn constructor_rejects_another_asset_contract_as_xlm() {
+    let mut fx = fixture();
+    let issuer = Address::generate(&fx.env);
+    fx.config.xlm = fx.env.register_stellar_asset_contract_v2(issuer).address();
+    fx.env.register(VaultFactory, (fx.admin, fx.config));
+}
+
+#[test]
 fn constructor_accepts_values_exactly_at_the_bounds() {
     let fx = fixture();
     let mut config = fx.config.clone();
@@ -444,7 +462,13 @@ fn vault_address_matches_the_javascript_test_vector() {
     env.ledger().with_mut(|li| li.network_id = network_id);
     let admin = Address::generate(&env);
     let usdc = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let xlm = env.register_stellar_asset_contract_v2(admin.clone()).address(); // any token address will do here
+    let frame = env.register(UsdcAdmin, ());
+    let xlm = native_sac(&env, &frame);
+    // The testnet address that `script/deploy.py` configures.
+    assert_eq!(
+        xlm,
+        Address::from_str(&env, "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+    );
     let oracle = Address::generate(&env);
     let config = build_config(&env, &usdc, &xlm, &oracle);
     let factory = Address::from_str(&env, "CDBJUCCWJKJEFTFHFO5CKDTNYOSBFHT62WWY3HRYZRK766OERGMIGZY3");
@@ -663,7 +687,7 @@ fn swap_requires_the_relayer_signature() {
 fn constructor_rejects_usdc_equal_to_xlm() {
     let fx = fixture();
     let mut config = fx.config.clone();
-    config.xlm = config.usdc.clone();
+    config.usdc = config.xlm.clone();
     fx.env.register(VaultFactory, (fx.admin.clone(), config));
 }
 
