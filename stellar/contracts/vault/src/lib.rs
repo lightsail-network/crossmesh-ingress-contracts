@@ -69,6 +69,8 @@ pub enum VaultError {
 /// swap; `paid_out` is everything forwarded to the owner (it also includes any XLM the vault held before).
 /// `xlm_price`, `usdc_price` and `discount_ppm` are the inputs of `floor`, so the event alone lets anyone
 /// recompute it (`floor = amount_in × usdc_price × (PPM − discount_ppm) / (xlm_price × PPM)`).
+/// `xlm_price_timestamp` and `usdc_price_timestamp` are the oracle's own record times (unix seconds), which
+/// may differ; with the ledger close time they give the age of each price at settlement.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Swapped {
@@ -84,6 +86,8 @@ pub struct Swapped {
     pub want: i128,
     pub xlm_price: i128,
     pub usdc_price: i128,
+    pub xlm_price_timestamp: u64,
+    pub usdc_price_timestamp: u64,
     pub discount_ppm: u32,
 }
 
@@ -100,8 +104,8 @@ pub struct Withdrawn {
 
 struct Floor {
     floor: i128,
-    xlm_price: i128,
-    usdc_price: i128,
+    xlm: PriceData,
+    usdc: PriceData,
 }
 
 #[contract]
@@ -153,8 +157,8 @@ impl Vault {
 
         let Floor {
             floor,
-            xlm_price,
-            usdc_price,
+            xlm: xlm_quote,
+            usdc: usdc_quote,
         } = oracle_floor(&e, &config, amount);
         let want = if min_out > floor { min_out } else { floor };
         if want < config.min_delivery {
@@ -188,8 +192,10 @@ impl Vault {
             paid_out: after,
             floor,
             want,
-            xlm_price,
-            usdc_price,
+            xlm_price: xlm_quote.price,
+            usdc_price: usdc_quote.price,
+            xlm_price_timestamp: xlm_quote.timestamp,
+            usdc_price_timestamp: usdc_quote.timestamp,
             discount_ppm: config.discount_ppm,
         }
         .publish(&e);
@@ -254,8 +260,8 @@ fn oracle_floor(e: &Env, config: &VaultConfig, amount: i128) -> Floor {
     let denominator = xlm.price.checked_mul(PPM).unwrap_or_else(overflow);
     Floor {
         floor: numerator / denominator,
-        xlm_price: xlm.price,
-        usdc_price: usdc.price,
+        xlm,
+        usdc,
     }
 }
 

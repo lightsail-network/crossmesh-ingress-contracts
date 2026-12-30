@@ -599,6 +599,43 @@ fn swap_creates_the_owner_account_and_pays_the_oracle_floor() {
         want: FLOOR_FOR_HUNDRED,
         xlm_price: XLM_PRICE,
         usdc_price: USDC_PRICE,
+        xlm_price_timestamp: NOW,
+        usdc_price_timestamp: NOW,
+        discount_ppm: fx.config.discount_ppm,
+    };
+    assert_eq!(events, std::vec![expected.to_xdr(&fx.env, &vault_id)]);
+}
+
+#[test]
+fn swap_reports_the_timestamp_of_each_oracle_price() {
+    let fx = fixture();
+    let owner_addr = fx.new_account();
+    let owner = fx.strkey(&owner_addr);
+    let vault_id = fx.vault(&owner);
+    fx.fund_usdc(&vault_id, HUNDRED_USDC);
+    let filler = fx.filler(FillMode::PayWant);
+    // Two observations from different rounds, both within `max_price_age`.
+    let oracle = MockOracleClient::new(&fx.env, &fx.oracle);
+    oracle.set_price(&xlm_asset(), &XLM_PRICE, &(NOW - 310));
+    oracle.set_price(&usdc_asset(), &USDC_PRICE, &(NOW - 10));
+
+    fx.swap(&vault_id, &owner, &filler, HUNDRED_USDC, 0);
+    let events = fx.env.events().all().filter_by_contract(&vault_id);
+
+    let expected = Swapped {
+        owner: owner_addr,
+        owner_strkey: owner,
+        relayer: fx.relayer.clone(),
+        filler,
+        amount_in: HUNDRED_USDC,
+        amount_out: FLOOR_FOR_HUNDRED,
+        paid_out: FLOOR_FOR_HUNDRED,
+        floor: FLOOR_FOR_HUNDRED,
+        want: FLOOR_FOR_HUNDRED,
+        xlm_price: XLM_PRICE,
+        usdc_price: USDC_PRICE,
+        xlm_price_timestamp: NOW - 310,
+        usdc_price_timestamp: NOW - 10,
         discount_ppm: fx.config.discount_ppm,
     };
     assert_eq!(events, std::vec![expected.to_xdr(&fx.env, &vault_id)]);
@@ -672,6 +709,8 @@ fn swap_forwards_an_overpayment_and_any_prior_xlm_to_the_owner() {
         want: FLOOR_FOR_HUNDRED,
         xlm_price: XLM_PRICE,
         usdc_price: USDC_PRICE,
+        xlm_price_timestamp: NOW,
+        usdc_price_timestamp: NOW,
         discount_ppm: fx.config.discount_ppm,
     };
     assert_eq!(events, std::vec![expected.to_xdr(&fx.env, &vault_id)]);
@@ -707,6 +746,8 @@ fn swap_delivers_to_the_base_account_of_a_muxed_owner() {
         want: FLOOR_FOR_HUNDRED,
         xlm_price: XLM_PRICE,
         usdc_price: USDC_PRICE,
+        xlm_price_timestamp: NOW,
+        usdc_price_timestamp: NOW,
         discount_ppm: fx.config.discount_ppm,
     };
     assert_eq!(events, std::vec![expected.to_xdr(&fx.env, &vault_id)]);
