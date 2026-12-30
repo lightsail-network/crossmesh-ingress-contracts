@@ -353,8 +353,9 @@ outside the audited code. The tests behind each treatment are listed in Appendix
 - **Repudiate.1.R.1** — `Swapped` publishes `owner`, `owner_strkey`, `relayer`, `filler`, `amount_in`,
   `amount_out` (measured), `paid_out` (everything forwarded, including any XLM the vault held before),
   `floor`, `want`, the two oracle prices used and the `discount_ppm` in force — the inputs of the floor
-  formula, so the event alone lets anyone recompute `floor` and judge the rate after the fact. `Withdrawn`
-  publishes the token and amount returned.
+  formula, so the event alone lets anyone recompute `floor` and judge the rate after the fact. It also
+  carries the oracle timestamp of each price, which with the ledger close time gives the age of both
+  observations at settlement. `Withdrawn` publishes the token and amount returned.
 - **Repudiate.2.R.1** — `Deployed` (the factory keeps no registry; this event is the index), `RelayerSet`,
   `DiscountSet` and `AdminSet` are emitted on every state change; the deterministic derivation lets anyone
   re-prove an owner–vault binding at any time.
@@ -508,7 +509,7 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   alone (Repudiate.1), replaced mocked-authorization evidence for `withdraw` with tests under the host's
   real rules (Spoof.4), and made explicit that what the design protects is the owner's value at the floor,
   not the USDC itself (Scope, Elevation.1).
-- **Are the treatments adequate?** CI runs 73 tests across the three crates (38 vault, 29 factory,
+- **Are the treatments adequate?** CI runs 74 tests across the three crates (39 vault, 29 factory,
   6 filler) with `cargo test --locked`, `cargo fmt --all -- --check` and
   `cargo clippy --all-targets --locked -- -D warnings`. Appendix B maps
   treatments to tests. The vault suite drives `swap` and `withdraw` against a fake filler with six
@@ -585,7 +586,7 @@ are risk acceptances, operational controls or structural facts have no row.
 | Tamper.3.R.1 | `set_discount_is_admin_only_bounded_by_the_cap_and_used_by_the_next_swap`<br>`constructor_rejects_a_discount_above_the_cap` |
 | Tamper.4.R.1 | `swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_pays_min_out_when_it_is_above_the_floor`<br>`swap_of_a_partial_amount_leaves_the_rest_in_the_vault`<br>`swap_rejects_a_zero_or_negative_amount`<br>`swap_rejects_an_amount_above_the_balance` |
 | Tamper.5.R.1 | `swap_rejects_a_missing_or_non_positive_oracle_price`<br>`swap_rejects_a_stale_oracle_price`<br>`swap_rejects_an_oracle_price_from_the_future`<br>`swap_accepts_an_oracle_record_exactly_at_the_age_limit`<br>`swap_fails_closed_when_the_floor_computation_overflows` |
-| Repudiate.1.R.1 | `swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_forwards_an_overpayment_and_any_prior_xlm_to_the_owner`<br>`withdraw_returns_all_usdc_to_the_owner` |
+| Repudiate.1.R.1 | `swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_reports_the_timestamp_of_each_oracle_price`<br>`swap_forwards_an_overpayment_and_any_prior_xlm_to_the_owner`<br>`withdraw_returns_all_usdc_to_the_owner` |
 | Repudiate.2.R.1 | `deploy_is_deterministic_idempotent_and_initialises_the_vault`<br>`set_relayer_and_set_admin_are_admin_only`<br>`set_discount_is_admin_only_bounded_by_the_cap_and_used_by_the_next_swap` |
 | DoS.1.R.1 | `withdraw_returns_all_usdc_to_the_owner`<br>`withdraw_does_not_need_the_relayer_and_swap_does_not_need_the_owner` |
 | DoS.2.R.1 | `swap_rejects_a_missing_or_non_positive_oracle_price`<br>`swap_rejects_a_stale_oracle_price` |
