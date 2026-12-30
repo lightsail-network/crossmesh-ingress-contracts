@@ -147,7 +147,9 @@ who deployed it and who owns it. The configuration arrives with each `swap` from
   Returns this swap's delivery; the event also reports the total paid out. Partial amounts allow batches.
 - `withdraw(owner, factory, token)`, owner-only: returns the whole balance of `token` to the owner. No
   destination, no amount. For a G/M owner impossible before the account exists or without a trustline; a C
-  owner needs neither but must be able to authorize (`__check_auth` or a direct call).
+  owner needs neither but must be able to authorize (`__check_auth` or a direct call). For an M owner the
+  token's `transfer` must accept a muxed destination, as USDC and XLM do; a third-party token that takes
+  only a plain `Address` cannot be withdrawn.
 
 ### 5.3 Fillers
 

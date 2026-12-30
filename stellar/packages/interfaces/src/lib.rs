@@ -5,8 +5,9 @@
 
 use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, Symbol, Vec};
 
-/// The highest `discount_ppm` any factory or vault accepts: 100_000 ppm = 10 %. Fixed in code, so the worst
-/// case of a compromised relayer and admin is a property of the released wasm, not of a deployment.
+/// The highest `discount_ppm` any factory or vault accepts: 100_000 ppm = 10 %. Fixed in code, so no
+/// deployment or admin can exceed it. It limits the discount against the configured oracle's rate, not
+/// against the market: if the oracle price is off, the gap to the market rate can be larger.
 pub const DISCOUNT_CAP_PPM: u32 = 100_000;
 
 /// The highest `max_price_age` any factory or vault accepts, in seconds: three updates of a 5-minute feed.
@@ -39,8 +40,9 @@ pub struct VaultConfig {
     pub discount_ppm: u32,
     /// Maximum age of an oracle record, in seconds; at most `MAX_PRICE_AGE_CAP`.
     pub max_price_age: u64,
-    /// Minimum XLM (stroops) a single `swap` must deliver. Set above the account minimum (1 XLM today, may
-    /// change) so the new account can also pay fees and add a trustline: 2 XLM.
+    /// Minimum XLM (stroops) a single `swap` must deliver. The contracts accept any positive value; our
+    /// deployments use 2 XLM. That is above the minimum balance of a new account, which the network sets
+    /// independently (1 XLM today, may change), so the account can also pay fees and add a trustline.
     pub min_delivery: i128,
 }
 

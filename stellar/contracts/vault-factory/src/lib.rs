@@ -154,9 +154,9 @@ impl VaultFactory {
     /// `data` the filler's routing hint (design §5.3). Returns the XLM delivered.
     ///
     /// The USDC arrived earlier, in its own transaction, through Circle's permissionless
-    /// `CctpForwarder.mint_and_forward`, which pays the vault named in the message. Whatever USDC a
-    /// vault holds belongs to its owner and `swap` can only move it to that owner; a failed `swap`
-    /// leaves it in the vault for a retry.
+    /// `CctpForwarder.mint_and_forward`, which pays the vault named in the message. `swap` sends the
+    /// USDC to `filler` and pays the owner in XLM, all in one invocation: unless the filler returns at
+    /// least the required XLM, everything reverts and the USDC stays in the vault for a retry.
     pub fn swap(
         e: Env,
         relayer: Address,
