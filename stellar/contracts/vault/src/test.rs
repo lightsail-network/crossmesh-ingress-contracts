@@ -154,6 +154,29 @@ impl MockFiller {
     }
 }
 
+/// A third-party token whose `transfer` predates muxed destinations: `to` is a plain `Address`.
+#[contract]
+pub struct AddressOnlyToken;
+
+#[contractimpl]
+impl AddressOnlyToken {
+    pub fn mint(e: Env, to: Address, amount: i128) {
+        e.storage().instance().set(&to, &amount);
+    }
+    pub fn balance(e: Env, id: Address) -> i128 {
+        e.storage().instance().get(&id).unwrap_or(0)
+    }
+    pub fn transfer(e: Env, from: Address, to: Address, amount: i128) {
+        from.require_auth();
+        let (from_balance, to_balance) = (
+            Self::balance(e.clone(), from.clone()),
+            Self::balance(e.clone(), to.clone()),
+        );
+        e.storage().instance().set(&from, &(from_balance - amount));
+        e.storage().instance().set(&to, &(to_balance + amount));
+    }
+}
+
 /// A contract owner that calls `withdraw` itself: as the direct invoker it needs no authorization entry.
 #[contract]
 pub struct InvokingOwner;
@@ -1230,6 +1253,33 @@ fn withdraw_works_for_any_token_the_vault_holds() {
 
     assert_eq!(fx.withdraw(&vault_id, &owner, &fx.xlm), 3 * ONE);
     assert_eq!(fx.xlm_balance(&owner_addr), before + 3 * ONE);
+}
+
+#[test]
+fn withdraw_to_a_muxed_owner_needs_a_token_that_accepts_muxed_destinations() {
+    let fx = fixture();
+    let token = fx.env.register(AddressOnlyToken, ());
+    let client = AddressOnlyTokenClient::new(&fx.env, &token);
+    let base = fx.ready_account();
+
+    // A G owner gets the token out.
+    let owner = fx.strkey(&base);
+    let vault_id = fx.vault(&owner);
+    client.mint(&vault_id, &ONE);
+    assert_eq!(fx.withdraw(&vault_id, &owner, &token), ONE);
+    assert_eq!(client.balance(&base), ONE);
+
+    // For an M owner on the same account the token rejects the destination and the balance stays put.
+    let muxed_owner = fx.muxed_strkey(&base, 7);
+    let muxed_vault = fx.vault(&muxed_owner);
+    client.mint(&muxed_vault, &ONE);
+    assert!(fx.try_withdraw(&muxed_vault, &muxed_owner, &token).is_err());
+    assert_eq!(client.balance(&muxed_vault), ONE);
+    assert_eq!(client.balance(&base), ONE);
+
+    // It does not get in the way of the owner's USDC.
+    fx.fund_usdc(&muxed_vault, HUNDRED_USDC);
+    assert_eq!(fx.withdraw(&muxed_vault, &muxed_owner, &fx.usdc), HUNDRED_USDC);
 }
 
 #[test]

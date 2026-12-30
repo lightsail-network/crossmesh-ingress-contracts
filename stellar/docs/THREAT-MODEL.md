@@ -391,7 +391,9 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   contracts. Resource exhaustion by a long route is the relayer's own transaction failing.
 - **DoS.4.R.1** — By design: a G/M owner without an account or USDC trustline cannot receive USDC, and the
   vault fails cleanly at the token level rather than silently. Delivery for such users is the `swap` path,
-  which pays XLM and creates the account. A C owner needs neither account nor trustline.
+  which pays XLM and creates the account. A C owner needs neither account nor trustline. _Risk accepted:_
+  an M owner cannot withdraw a third-party token whose `transfer` does not accept a muxed destination;
+  USDC and XLM do accept it, and such a token does not affect them.
 - **DoS.5.R.1** — `min_delivery` (2 XLM: the account reserve, one trustline and fees) exists so that a
   created account is usable; it is checked on `want`, so an amount too small to reach it cannot be swapped
   alone (`BelowMinDelivery`). Separately, the network refuses to create an account below its own minimum
@@ -509,7 +511,7 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   alone (Repudiate.1), replaced mocked-authorization evidence for `withdraw` with tests under the host's
   real rules (Spoof.4), and made explicit that what the design protects is the owner's value at the floor,
   not the USDC itself (Scope, Elevation.1).
-- **Are the treatments adequate?** CI runs 74 tests across the three crates (39 vault, 29 factory,
+- **Are the treatments adequate?** CI runs 75 tests across the three crates (40 vault, 29 factory,
   6 filler) with `cargo test --locked`, `cargo fmt --all -- --check` and
   `cargo clippy --all-targets --locked -- -D warnings`. Appendix B maps
   treatments to tests. The vault suite drives `swap` and `withdraw` against a fake filler with six
@@ -591,7 +593,7 @@ are risk acceptances, operational controls or structural facts have no row.
 | DoS.1.R.1 | `withdraw_returns_all_usdc_to_the_owner`<br>`withdraw_does_not_need_the_relayer_and_swap_does_not_need_the_owner` |
 | DoS.2.R.1 | `swap_rejects_a_missing_or_non_positive_oracle_price`<br>`swap_rejects_a_stale_oracle_price` |
 | DoS.3.R.1 | `swap_reverts_when_the_filler_has_no_fill_function`<br>`swap_reverts_when_the_filler_pays_short_or_nothing` |
-| DoS.4.R.1 | `withdraw_fails_cleanly_without_a_trustline_or_account`<br>`withdraw_rejects_an_empty_vault`<br>`swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_delivers_to_an_existing_account`<br>`withdraw_to_a_contract_owner_needs_no_trustline`<br>`swap_delivers_to_a_contract_owner` |
+| DoS.4.R.1 | `withdraw_fails_cleanly_without_a_trustline_or_account`<br>`withdraw_rejects_an_empty_vault`<br>`swap_creates_the_owner_account_and_pays_the_oracle_floor`<br>`swap_delivers_to_an_existing_account`<br>`withdraw_to_a_contract_owner_needs_no_trustline`<br>`withdraw_to_a_muxed_owner_needs_a_token_that_accepts_muxed_destinations`<br>`swap_delivers_to_a_contract_owner` |
 | DoS.5.R.1 | `swap_rejects_a_delivery_below_the_minimum`<br>`swap_cannot_create_an_account_below_the_network_minimum` |
 | DoS.6.R.1 | `deploy_swap_and_withdraw_each_restore_an_archived_vault` |
 | DoS.8.R.1 | `deploy_rejects_a_malformed_owner`<br>`swap_delivers_to_the_base_account_of_a_muxed_owner` |

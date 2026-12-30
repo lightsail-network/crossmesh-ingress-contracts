@@ -207,9 +207,12 @@ impl Vault {
     ///
     /// `owner` and `factory` are arguments, not storage, to keep the vault's ledger entry — and so the
     /// per-user rent — minimal (design §5.5); they must derive to this vault's address, which makes them
-    /// as trustworthy as if they had been stored at deployment. `token` is normally USDC and lets the
-    /// owner recover anything else that lands here. Fails at the token level if a G/M owner has no
-    /// trustline for `token`.
+    /// as trustworthy as if they had been stored at deployment. `token` is normally USDC, but any
+    /// other token that lands here can be withdrawn too, as long as its `transfer` accepts the owner as
+    /// destination. The destination of an M owner is the M address itself, so a token whose `transfer`
+    /// takes a plain `Address` instead of a `MuxedAddress` makes the call fail and stays in the vault; USDC
+    /// and XLM support both. Also fails at the token level if a G/M owner has no trustline for an asset
+    /// that needs one.
     pub fn withdraw(e: Env, owner: Bytes, factory: Address, token: Address) -> i128 {
         let owner_muxed = require_this_vault(&e, &owner, &factory);
         owner_muxed.address().require_auth();
