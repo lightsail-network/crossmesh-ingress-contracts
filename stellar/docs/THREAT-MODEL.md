@@ -419,9 +419,10 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   A contract that cannot use XLM loses the payout. A custodian that relies on a memo cannot attribute
   the payment to its G address because the owner cannot attach a memo to the transfer. Use the
   custodian's M address only if it credits contract payments using the muxed ID in the transfer event.
-- **DoS.9.R.1** — In addition to the checks in Tamper.2.R.1, the constructor rejects the factory's
-  own address as admin, token or oracle. Distinct identifiers can still be reversed, and the contract
-  cannot distinguish a canonical asset contract or feed from a plausible impostor.
+- **DoS.9.R.1** — In addition to the checks in Tamper.2.R.1, the constructor requires `xlm` to be
+  the native asset contract of the current network and rejects the factory's own address as admin, token or
+  oracle. Distinct identifiers can still be reversed, and the contract cannot distinguish the canonical
+  USDC contract or feed from a plausible impostor.
   _Operational:_ the deployment script reads back every code hash and configuration value after deploying
   and offers the same check without a key (`verify`), and an address is issued for a network only after
   that verification (Appendix A). _Risk accepted:_ `VaultConfig` is permanent — a wrong value cannot be
@@ -507,7 +508,7 @@ outside the audited code. The tests behind each treatment are listed in Appendix
   alone (Repudiate.1), replaced mocked-authorization evidence for `withdraw` with tests under the host's
   real rules (Spoof.4), and made explicit that what the design protects is the owner's value at the floor,
   not the USDC itself (Scope, Elevation.1).
-- **Are the treatments adequate?** CI runs 71 tests across the three crates (38 vault, 27 factory,
+- **Are the treatments adequate?** CI runs 73 tests across the three crates (38 vault, 29 factory,
   6 filler) with `cargo test --locked`, `cargo fmt --all -- --check` and
   `cargo clippy --all-targets --locked -- -D warnings`. Appendix B maps
   treatments to tests. The vault suite drives `swap` and `withdraw` against a fake filler with six
@@ -594,6 +595,7 @@ are risk acceptances, operational controls or structural facts have no row.
 | DoS.6.R.1 | `deploy_swap_and_withdraw_each_restore_an_archived_vault` |
 | DoS.8.R.1 | `deploy_rejects_a_malformed_owner`<br>`swap_delivers_to_the_base_account_of_a_muxed_owner` |
 | DoS.9.R.1 (bounds) | `constructor_rejects_a_discount_above_the_cap`<br>`constructor_rejects_a_price_age_above_the_cap`<br>`constructor_rejects_a_zero_price_age`<br>`constructor_rejects_a_zero_min_delivery` |
+| DoS.9.R.1 (native XLM) | `constructor_rejects_the_native_xlm_contract_of_another_network`<br>`constructor_rejects_another_asset_contract_as_xlm` |
 | DoS.9.R.1 (assets) | `constructor_rejects_usdc_equal_to_xlm`<br>`constructor_rejects_the_usdc_contract_as_the_oracle`<br>`constructor_rejects_the_xlm_contract_as_the_oracle`<br>`constructor_rejects_identical_oracle_assets` |
 | DoS.9.R.1 (factory address) | `constructor_rejects_the_factory_as_admin`<br>`constructor_rejects_the_factory_as_usdc`<br>`constructor_rejects_the_factory_as_xlm`<br>`constructor_rejects_the_factory_as_oracle` |
 | Elevation.1.R.1 | the tests of Spoof.2.R.1, Tamper.4.R.1 and Tamper.5.R.1 |

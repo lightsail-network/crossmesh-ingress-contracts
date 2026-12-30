@@ -96,10 +96,16 @@ impl VaultFactory {
     ///   role; nothing else.
     /// * `config` – immutable from here on except `discount_ppm` (see [`VaultFactory::set_discount`]).
     ///   `vault_wasm_hash` must already be uploaded; `discount_ppm` and `max_price_age` must be within the
-    ///   code-fixed caps. The factory cannot be its own admin, token or oracle (`InvalidConfig`).
+    ///   code-fixed caps. `xlm` must be the native asset contract of the current network. The factory cannot
+    ///   be its own admin, token or oracle (`InvalidConfig`).
     pub fn __constructor(e: Env, admin: Address, config: VaultConfig) {
         let this = e.current_contract_address();
-        if !config.is_valid() || admin == this || config.usdc == this || config.xlm == this || config.oracle == this {
+        if !config.is_valid()
+            || config.xlm != native_xlm(&e)
+            || admin == this
+            || config.usdc == this
+            || config.oracle == this
+        {
             panic_with_error!(&e, FactoryError::InvalidConfig);
         }
         let s = e.storage().instance();
@@ -267,6 +273,14 @@ fn is_relayer(e: &Env, addr: &Address) -> bool {
         .instance()
         .get(&DataKey::Relayer(addr.clone()))
         .unwrap_or(false)
+}
+
+/// The native XLM asset contract of the current network. The host derives its address from the network id
+/// and the XDR of `Asset::Native`: the 4-byte union discriminant 0, with no body.
+fn native_xlm(e: &Env) -> Address {
+    e.deployer()
+        .with_stellar_asset(Bytes::from_array(e, &[0; 4]))
+        .deployed_address()
 }
 
 /// `sha256` of the owner strkey's ASCII bytes (design §4.2).
